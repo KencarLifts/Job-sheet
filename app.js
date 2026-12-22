@@ -127,17 +127,34 @@ function subjSync(v){const p=presets(),sel=$('subjsel'),inp=$('subj');
  inp.value=v}
 $('subjsel').onchange=()=>{const v=V('subjsel'),inp=$('subj');if(v=='__o'){inp.value='';inp.style.display='block';grow(inp);inp.focus()}else{inp.style.display='none';inp.value=v}};
 
+/* ---------- site photos (editor) ---------- */
+let PH=[],PHdel=[];
+function renderPH(){$('phs').innerHTML=PH.map((p,i)=>'<div class="ph" data-i="'+i+'"><img src="'+p.img+'" alt=""><input data-f="cap" placeholder="Caption (optional)" value="'+esc(p.cap)+'"><button class="s d" data-a="rm" type="button">Remove</button></div>').join('');
+ $('phm').textContent=PH.length?PH.length+' of '+MAXPH+' photos – printed on '+Math.ceil(PH.length/PPP)+' additional page(s) of the PDF.':'No photos. Photos are printed on additional pages of the PDF.'}
+$('phs').oninput=e=>{const w=e.target.closest('.ph');if(w){const p=PH[+w.dataset.i];p.cap=e.target.value;p.ch=true}};
+$('phs').onclick=e=>{const b=e.target.closest('[data-a=rm]');if(!b)return;const i=+b.closest('.ph').dataset.i,p=PH[i];if(p.id)PHdel.push(p.id);PH.splice(i,1);renderPH()};
+$('pha').onclick=()=>{if(PH.length>=MAXPH){alert('Maximum '+MAXPH+' photos per document.');return}$('phf').click()};
+const shrink=f=>new Promise((ok,no)=>{const fr=new FileReader();fr.onload=()=>{const i=new Image();i.onload=()=>{const r=Math.min(1,1400/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=Math.round(i.width*r);c.height=Math.round(i.height*r);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(i,0,0,c.width,c.height);ok(c.toDataURL('image/jpeg',.72))};i.onerror=no;i.src=fr.result};fr.onerror=no;fr.readAsDataURL(f)});
+$('phf').onchange=async e=>{const fs=[...e.target.files];e.target.value='';
+ for(const f of fs){if(PH.length>=MAXPH){alert('Maximum '+MAXPH+' photos per document.');break}try{PH.push({img:await shrink(f),cap:''})}catch(x){alert('Could not read '+f.name)}}renderPH()};
+async function savePhotos(docId){
+ if(PHdel.length){const{error}=await sb.from('document_photos').delete().in('id',PHdel);if(error)throw error;PHdel=[]}
+ for(let i=0;i<PH.length;i++){const p=PH[i];
+  if(!p.id){$('phm').textContent='Saving photo '+(i+1)+' of '+PH.length+'…';const{data,error}=await sb.from('document_photos').insert({document_id:docId,pos:i,cap:p.cap||'',img:p.img}).select('id').single();if(error)throw error;p.id=data.id;p.pos=i;p.ch=false}
+  else if(p.ch||p.pos!==i){const{error}=await sb.from('document_photos').update({pos:i,cap:p.cap||''}).eq('id',p.id);if(error)throw error;p.pos=i;p.ch=false}}
+ renderPH()}
+
 /* ---------- form <-> doc ---------- */
 const V=id=>$(id).value,R=n=>+document.querySelector('[name='+n+']:checked').value;
 function collect(){return{no:V('num').trim(),type:R('t'),date:V('date'),client:V('client'),addr:V('addr'),tel:V('tel'),vat:V('vat'),subj:V('subj'),price:V('price'),inst:V('inst'),pay:R('p'),
 rows:[...$('rows').children].map(r=>({d:r.children[0].value,a:r.children[1].value})),vr:V('vr'),mat:V('mat'),tin:V('tin'),tout:V('tout'),rec:V('rec'),rp:V('rp'),
-tech:V('tech'),cn:V('cn'),cid:V('cid'),ext:curExt,s1:$('p1').data(),s2:$('p2').data()}}
+tech:V('tech'),cn:V('cn'),cid:V('cid'),ext:curExt,photos:PH.map(p=>({img:p.img,cap:p.cap})),s1:$('p1').data(),s2:$('p2').data()}}
 async function techOpts(sel){
  const own=me.full_name||me.email;let n=[own];
  if(isAdmin()){const{data}=await sb.from('profiles').select('full_name,email').eq('approved',true);n=(data||[]).map(p=>p.full_name||p.email)}
  $('tech').innerHTML='<option value="">—</option>'+[...new Set([...n,...(sel?[sel]:[])])].map(t=>'<option>'+esc(t)+'</option>').join('');
  $('tech').value=sel||own;$('tech').disabled=!isAdmin()}
-function fill(d,id){cur=id?{id}:null;curExt=d.ext||'';document.querySelector('[name=t][value="'+d.type+'"]').checked=true;document.querySelector('[name=p][value="'+d.pay+'"]').checked=true;
+function fill(d,id){cur=id?{id}:null;curExt=d.ext||'';PH=(d.photos||[]).map(p=>({id:p.id,img:p.img,cap:p.cap||'',pos:p.pos}));PHdel=[];renderPH();document.querySelector('[name=t][value="'+d.type+'"]').checked=true;document.querySelector('[name=p][value="'+d.pay+'"]').checked=true;
 ['num:no','date','client','addr','tel','vat','subj','price','inst','vr','mat','tin','tout','rec','rp','cn','cid'].forEach(k=>{const[i,f]=k.split(':');$(i).value=d[f||i]??''});
 subjSync(d.subj||'');$('cnp').checked=(d.cn===CNP);$('cn').readOnly=$('cnp').checked;$('rows').innerHTML='';(d.rows&&d.rows.length?d.rows:[{}]).forEach(r=>row(r.d,r.a));grow($('mat'));
 $('p1').load(d.s1);$('p2').load(d.s2);techOpts(d.tech);info()}
@@ -148,11 +165,12 @@ async function save(btn){if(cur&&cur.ro){alert('Only the author or an administra
  if(!d.client.trim()&&!d.no){alert('Enter a client or a number first.');return null}
  if(btn)btn.disabled=true;
  try{
-  const row={ext:d.ext||null,type:d.type,client:d.client,doc_date:d.date||null,total:tot(d).t,tech:d.tech,data:d,updated_at:new Date().toISOString()};
+  const{photos:_ph,...dd}=d;const row={ext:d.ext||null,type:d.type,client:d.client,doc_date:d.date||null,total:tot(d).t,tech:d.tech,data:dd,updated_at:new Date().toISOString()};
   if(cur&&cur.id){row.no=d.no||cur.no;if(!d.no){d.no=cur.no;$('num').value=d.no}
    const{error}=await sb.from('documents').update(row).eq('id',cur.id);if(error)throw error;cur.no=row.no}
   else{let no=d.no;if(!no){const r=await sb.rpc('take_number');if(r.error)throw r.error;no=r.data}
    d.no=no;row.no=no;const{data,error}=await sb.from('documents').insert(row).select('id,no').single();if(error)throw error;cur={id:data.id,no:data.no};$('num').value=data.no;await loadSettings()}
+  if(PH.length||PHdel.length)await savePhotos(cur.id);
   post('saved',{id:cur.id,no:cur.no,client:d.client,total:row.total,ext:d.ext||'',type:d.type});return{...d,id:cur.id}
  }catch(e){alert(e.code=='23505'?'This document number already exists.':'Save failed: '+(e.message||e));return null}
  finally{if(btn)btn.disabled=false}}
@@ -168,17 +186,17 @@ async function renderList(){
  const{data,error}=await r;
  if(error){$('docs').innerHTML='<p class="m er">'+esc(error.message)+'</p>';return}
  $('docs').innerHTML=data.length?data.map(d=>'<div class="box it" data-id="'+d.id+'"><b>'+esc(d.no)+' · '+esc(d.client||'(no client)')+'</b><small>'+['Job Sheet','Invoice','Cash Sale'][d.type]+' · '+fD(d.doc_date)+' · Total '+Number(d.total||0).toFixed(2)+(d.tech?' · '+esc(d.tech):'')+'</small><div class="ab"><button data-a="o" type="button">Open</button>'+(mine(d.created_by,d.tech)?'<button class="s" data-a="e" type="button">Edit</button>':'')+''+(isAdmin()?'<button class="s" data-a="p" type="button">PDF</button>':'')+''+(isAdmin()?'<button class="s d" data-a="x" type="button">Delete</button>':'')+'</div></div>').join(''):'<p class="m">'+(q?'No matches.':'No documents yet. Tap “+ New”.')+'</p>'}
-async function getDoc(id){const{data,error}=await sb.from('documents').select('id,no,data,created_by').eq('id',id).single();if(error){alert(error.message);return null}return{...data.data,no:data.no,id:data.id,cb:data.created_by}}
+async function getDoc(id){const{data,error}=await sb.from('documents').select('id,no,data,created_by').eq('id',id).single();if(error){alert(error.message);return null}const ph=await sb.from('document_photos').select('id,pos,cap,img').eq('document_id',id).order('pos');return{...data.data,no:data.no,id:data.id,cb:data.created_by,photos:ph.data||[]}}
 $('docs').onclick=async e=>{const b=e.target.closest('[data-a]');if(!b)return;const box=b.closest('[data-id]'),id=box.dataset.id,a=b.dataset.a;
  if(a=='x'){if(confirm('Delete this document?')){const{error}=await sb.from('documents').delete().eq('id',id);if(error)alert(error.message);renderList()}return}
  b.disabled=true;const d=await getDoc(id);b.disabled=false;if(!d)return;
  if(a=='p'){await pdf(d);return}
- fill(d,id);cur={id,no:d.no,ro:!mine(d.cb,d.tech)};$('b3').style.display=cur.ro?'none':'';show('edit');if(a=='e')go(1);else{await draw(d,$('pv'));go(3)}};
+ fill(d,id);cur={id,no:d.no,ro:!mine(d.cb,d.tech)};$('b3').style.display=cur.ro?'none':'';show('edit');if(a=='e')go(1);else{await preview(d);go(3)}};
 
 /* ---------- flow ---------- */
 $('n1').onclick=()=>go(2);$('b2').onclick=()=>go(1);$('b3').onclick=()=>go(2);
 $('sv1').onclick=async e=>{await save(e.target)};
-$('n2').onclick=async e=>{const d=await save(e.target);if(!d)return;await draw(d,$('pv'));$('msg').textContent='';go(3);cur.doc=d};
+$('n2').onclick=async e=>{const d=await save(e.target);if(!d)return;await preview(d);$('msg').textContent='';go(3);cur.doc=d};
 $('bl').onclick=()=>{renderList();show('list')};
 $('dl').onclick=()=>pdf({...collect(),no:$('num').value});
 
@@ -186,7 +204,7 @@ $('dl').onclick=()=>pdf({...collect(),no:$('num').value});
 const SF={brand:'st_brand',sub:'st_sub',name:'st_name',addr:'st_addr',tel:'st_tel',mob:'st_mob',email:'st_email',web:'st_web',vatno:'st_vatno',vat:'st_vat',next:'st_next',suf:'st_suf',subjects:'st_subjects'};
 async function loadSettings(){const{data}=await sb.from('app_settings').select('*').eq('id',1).single();if(data)S={...DS,...(data.data||{}),next:data.next_no,suf:data.suffix};setTitle()}
 function setTitle(){const t=(S.name?S.name+' - ':'')+'Job Sheets';$('ttl').textContent=t;document.title=t}
-async function fillSet(){await loadSettings();const a=isAdmin();for(const k in SF){$(SF[k]).value=S[k];$(SF[k]).disabled=!a}$('lgp').src=S.logo||DEFAULT_LOGO;$('lgf').disabled=$('lgb').disabled=$('lgr').disabled=!a;$('ssv').style.display=a?'block':'none';$('sm').textContent=a?'':'Only administrators can change settings.';if(a)loadUsers()}
+async function fillSet(){await loadSettings();const a=isAdmin();for(const k in SF){$(SF[k]).value=S[k];$(SF[k]).disabled=!a}$('lgp').src=S.logo||DEFAULT_LOGO;$('lgf').disabled=$('lgb').disabled=$('lgr').disabled=!a;$('ssv').style.display=a?'block':'none';$('sio').style.display=a?'flex':'none';$('sm').textContent=a?'':'Only administrators can change settings.';if(a)loadUsers()}
 $('ssv').onclick=async()=>{const n={};for(const k in SF)n[k]=V(SF[k]);const{next,suf,...rest}=n;rest.logo=S.logo||'';
  const{error}=await sb.from('app_settings').update({data:rest,next_no:parseInt(next)||1,suffix:suf}).eq('id',1);
  $('sm').textContent=error?error.message:'Settings saved.';if(!error){S={...DS,...rest,next:parseInt(next)||1,suf};setTitle()}};
@@ -200,10 +218,21 @@ async function loadUsers(){const{data,error}=await sb.from('profiles').select('i
 $('ul').onchange=async e=>{const r=e.target.closest('[data-u]');if(!r)return;const f=e.target.dataset.f;
  const v=f=='approved'?e.target.checked:e.target.value;const{error}=await sb.from('profiles').update({[f]:v}).eq('id',r.dataset.u);if(error){alert(error.message);loadUsers()}};
 
+/* ---------- settings export / import ---------- */
+$('sx').onclick=()=>{const s={};for(const k in SF)s[k]=V(SF[k]);s.logo=S.logo||'';
+ out('jobsheets-settings.json',JSON.stringify({app:'jobsheets-settings',v:1,settings:s},null,1),'application/json').catch(()=>{})};
+$('si').onclick=()=>$('sif').click();
+$('sif').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+ try{const j=JSON.parse(await f.text()),v=j&&j.settings;if(!v||typeof v!=='object')throw new Error('This is not a settings file');
+  if(!confirm('Replace ALL current settings (company data, logo, numbering and subject presets) with the ones from this file and save them?'))return;
+  for(const k in SF)if(v[k]!==undefined)$(SF[k]).value=v[k];
+  S.logo=typeof v.logo==='string'?v.logo:'';$('lgp').src=S.logo||DEFAULT_LOGO;$('ssv').click()}
+ catch(x){alert('Import failed: '+(x.message||x))}};
+
 /* ---------- export / import ---------- */
 async function out(name,data,mime){
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:mime}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
-const EXSEL='no,type,client,tech,ext,created_at,updated_at,'+['date','addr','tel','vat','subj','price','inst','pay','rows','vr','mat','tin','tout','rec','rp','cn','cid'].map(k=>k+':data->'+k).join(',')+',s1:data->>s1,s2:data->>s2';
+const EXSEL='id,no,type,client,tech,ext,created_at,updated_at,'+['date','addr','tel','vat','subj','price','inst','pay','rows','vr','mat','tin','tout','rec','rp','cn','cid'].map(k=>k+':data->'+k).join(',')+',s1:data->>s1,s2:data->>s2';
 let exSel=new Set(),exData=[],eqt;
 const updEx=()=>{$('edo').textContent='Export selected ('+exSel.size+')';$('edo').disabled=!exSel.size};
 function renderEx(){$('el').innerHTML=exData.map(d=>'<label class="ei"><input type="checkbox" data-id="'+d.id+'"'+(exSel.has(d.id)?' checked':'')+'><span><b>'+esc(d.no)+'</b> · '+esc(d.client||'(no client)')+'<br><small>'+['Job Sheet','Invoice','Cash Sale'][d.type]+' · '+fD(d.doc_date)+'</small></span></label>').join('')||'<p class="m">No documents.</p>';updEx()}
@@ -223,36 +252,48 @@ $('edo').onclick=async e=>{const ids=[...exSel];if(!ids.length||!isAdmin())retur
   if(error){alert(error.message);updEx();return}docs.push(...data)}
  const fn=t=>String(t||'').replace(/[^\p{L}\p{N}-]+/gu,'_').replace(/^_+|_+$/g,'').slice(0,80);
  const name=docs.length==1?fn(docs[0].no+'_'+(docs[0].client||'')):fn(docs[0].no+'_'+new Date().toISOString().slice(0,10));
+ const byId={};
+ for(let i=0;i<docs.length;i+=5){const{data,error}=await sb.from('document_photos').select('document_id,pos,cap,img').in('document_id',docs.slice(i,i+5).map(d=>d.id)).order('pos');
+  if(error&&!/does not exist|schema cache/i.test(error.message)){alert(error.message);updEx();return}(data||[]).forEach(p=>(byId[p.document_id]=byId[p.document_id]||[]).push({cap:p.cap,img:p.img}))}
+ docs.forEach(d=>{d.photos=byId[d.id]||[];delete d.id});
  out((name||'jobsheets')+'.json',JSON.stringify({app:'jobsheets',v:4,docs}),'application/json');updEx();show('list')};
 $('im').onclick=()=>$('imf').click();
 $('imf').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
  try{const j=JSON.parse(await f.text());const a=Array.isArray(j)?j:j.docs;if(!Array.isArray(a))throw new Error('bad');
   const{data:pr}=await sb.from('profiles').select('id,full_name,email');const mp={};(pr||[]).forEach(p=>{[p.full_name,p.email].forEach(k=>{if(k)mp[k.trim().toLowerCase()]=p.id})});
-  const rows=a.filter(d=>d&&(d.data||d.rows)).map(d=>{const x=d.data||d,no=d.no||x.no;return{no,type:x.type??d.type??0,client:x.client||d.client||'',doc_date:(x.date||d.doc_date)||null,total:tot(x).t,tech:x.tech||'',ext:x.ext||d.ext||null,created_by:mp[(x.tech||'').trim().toLowerCase()]||me.id,data:x,updated_at:d.updated_at||new Date().toISOString()}}).filter(r=>r.no);
+  const PM={};
+  const rows=a.filter(d=>d&&(d.data||d.rows)).map(d=>{const x0=d.data||d,{photos:phs,...x}=x0,no=d.no||x.no;if(Array.isArray(phs))PM[no]=phs;return{no,type:x.type??d.type??0,client:x.client||d.client||'',doc_date:(x.date||d.doc_date)||null,total:tot(x).t,tech:x.tech||'',ext:x.ext||d.ext||null,created_by:mp[(x.tech||'').trim().toLowerCase()]||me.id,data:x,updated_at:d.updated_at||new Date().toISOString()}}).filter(r=>r.no);
   if(!rows.length)throw new Error('No documents found');
   const ex={};for(let i=0;i<rows.length;i+=100){const{data:e}=await sb.from('documents').select('no,s1:data->>s1,s2:data->>s2').in('no',rows.slice(i,i+100).map(r=>r.no));(e||[]).forEach(r=>ex[r.no]=r)}
   rows.forEach(r=>{const e=ex[r.no];r.data.s1=r.data.s1||(e&&e.s1)||'';r.data.s2=r.data.s2||(e&&e.s2)||''});
   if(!confirm('Import '+rows.length+' document(s)? Documents with the same number will be overwritten.'))return;
-  const{error}=await sb.from('documents').upsert(rows,{onConflict:'no'});if(error)throw error;
+  const{data:up,error}=await sb.from('documents').upsert(rows,{onConflict:'no'}).select('id,no');if(error)throw error;
+  for(const u of up||[]){const ph=PM[u.no];if(!ph)continue;await sb.from('document_photos').delete().eq('document_id',u.id);
+   for(let i=0;i<ph.length;i+=3){const{error:pe}=await sb.from('document_photos').insert(ph.slice(i,i+3).map((p,k)=>({document_id:u.id,pos:i+k,cap:p.cap||'',img:p.img})));if(pe)throw pe}}
   renderList();alert('Imported.')}catch(x){alert('Import failed: '+(x.message||x))}};
 
 /* ---------- drawing ---------- */
 const img=u=>new Promise(r=>{if(!u)return r(null);const i=new Image();i.onload=()=>r(i);i.onerror=()=>r(null);i.src=u});
-async function draw(d,c){
-const x=c.getContext('2d'),[i1,i2,lg]=await Promise.all([img(d.s1),img(d.s2),img(S.logo||DEFAULT_LOGO)]);
-x.fillStyle='#fff';x.fillRect(0,0,1240,1754);
+function H(x){
 const F=(sz,b)=>x.font=(b?'bold ':'')+sz+'px Arial,Helvetica,sans-serif';
 const T=(t,px,py,sz,b,col,al,mw)=>{if(!t)return;F(sz,b);x.fillStyle=col||'#111';x.textAlign=al||'left';let s=sz;if(mw)while(x.measureText(t).width>mw&&s>11){s--;F(s,b)}x.fillText(t,px,py)};
 const L=(x1,y1,x2,y2,w,col)=>{x.beginPath();x.strokeStyle=col||'#444';x.lineWidth=w||1.5;x.moveTo(x1,y1);x.lineTo(x2,y2);x.stroke()};
 const RR=(px,py,w,h,r,fill,st)=>{x.beginPath();x.roundRect(px,py,w,h,r);if(fill){x.fillStyle=fill;x.fill()}if(st){x.strokeStyle=st;x.lineWidth=2;x.stroke()}};
 const CK=(px,py,on)=>{RR(px,py,36,36,10,'#fff','#333');if(on)T('✓',px+18,py+29,30,true,B,'center')};
+const lf=(lab,v,y,x2,lx)=>{T(lab,lx,y,23,false,'#222');const s=lx+x.measureText(lab).width+12;L(s,y+6,x2,y+6,1,'#999');T(v,s+6,y-3,23,false,'#0a1a6e','left',x2-s-10)};
+return{F,T,L,RR,CK,lf}}
+function header(x,h,d,lg){const{T,L,RR}=h;
 if(lg){const r=Math.min(280/lg.width,180/lg.height),w=lg.width*r,h=lg.height*r;x.drawImage(lg,40,10+(180-h)/2,w,h)}
 T(S.brand,330,110,96,true,B,'left',420);L(330,122,750,122,3,B);T((S.sub||'').split('').join(' '),540,170,32,false,'#222','center',400);
-[S.name,S.addr,S.tel&&'Tel/Fax: '+S.tel,S.mob&&'Mob: '+S.mob,S.email&&'Email: '+S.email,S.web&&'Web: '+S.web,S.vatno&&'VAT Reg No: '+S.vatno].filter(Boolean).forEach((t,i)=>T(t,1170,38+i*27,21,i==0,'#222','right',400));
+[S.name,S.addr,S.tel&&'Tel/Fax: '+S.tel,S.mob&&'Mob: '+S.mob,S.email&&'Email: '+S.email,S.web&&'Web: '+S.web,S.vatno&&'VAT Reg No: '+S.vatno].filter(Boolean).forEach((t,i)=>T(t,1170,30+i*25,21,i==0,'#222','right',400));
 x.fillStyle=B;x.fillRect(0,200,1240,80);
 [['JOB SHEET',60,225],['INVOICE',470,590],['CASH SALE',880,1040]].forEach((a,i)=>{T(a[0],a[1],252,26,true,'#fff');RR(a[2],212,i==2?170:150,52,12,'#fff');if(d.type==i)T('✓',a[2]+(i==2?85:75),252,34,true,B,'center')});
-T(d.no,1170,352,38,true,'#111','right',300);
-const lf=(lab,v,y,x2,lx)=>{T(lab,lx,y,23,false,'#222');const s=lx+x.measureText(lab).width+12;L(s,y+6,x2,y+6,1,'#999');T(v,s+6,y-3,23,false,'#0a1a6e','left',x2-s-10)};
+T(d.no,1170,352,38,true,'#111','right',300);}
+async function draw(d,c){
+const x=c.getContext('2d'),[i1,i2,lg]=await Promise.all([img(d.s1),img(d.s2),img(S.logo||DEFAULT_LOGO)]);
+x.fillStyle='#fff';x.fillRect(0,0,1240,1754);
+const{F,T,L,RR,CK,lf}=H(x);
+header(x,{F,T,L,RR,CK},d,lg);
 lf('Client:',d.client,368,590,80);lf('Address:','',408,590,80);const aw=x.measureText('Address:').width,as=80+aw+12;
 const AD=addrLines(x,d.addr,()=>590-as-10,3);AD.lines.forEach((l,i)=>T(l,as+6,[405,445,485][i],AD.fs,false,'#0a1a6e'));
 L(as,448,590,448,1,'#999');L(as,488,590,488,1,'#999');
@@ -281,8 +322,32 @@ T('Technician Signature:',525,1620,22);L(760,1636,965,1636,1,'#999');T(d.tech,76
 const dg=(im,px,w)=>{if(im){const r=Math.min(w/im.width,80/im.height);x.drawImage(im,px,1636-im.height*r,im.width*r,im.height*r)}};
 dg(i1,250,240);dg(i2,760,205);
 x.fillStyle=B;x.fillRect(0,1690,1240,64);T(S.brand+' '+S.sub,620,1730,22,true,'#fff','center')}
-async function pdf(d){const c=document.createElement('canvas');c.width=1240;c.height=1754;await draw(d,c);
-const {jsPDF}=window.jspdf,p=new jsPDF({unit:'mm',format:'a4'});p.addImage(c.toDataURL('image/jpeg',.92),'JPEG',0,0,210,297);
+
+/* ---------- site photos: additional pages ---------- */
+const PPP=4,MAXPH=12;
+async function drawPhotoPage(d,c,pg,pages,list,first){
+ const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,1240,1754);
+ const h=H(x),{T,L,lf}=h;
+ const[lg,...ims]=await Promise.all([img(S.logo||DEFAULT_LOGO),...list.map(p=>img(p.img))]);
+ header(x,h,d,lg);
+ lf('Client:',d.client,368,590,80);lf('Date:',fD(d.date),368,1170,640);
+ lf('Subject:',flat(d.subj),412,1170,80);
+ x.fillStyle=B;x.fillRect(78,450,1092,70);T('SITE PHOTOS',98,497,26,true,'#fff');T('Page '+(pg+2)+' of '+(pages+1),1148,497,22,false,'#fff','right');
+ const cw=536,ch=510,gx=20,gy=26,x0=78,y0=548;
+ list.forEach((p,i)=>{const cx=x0+(i%2)*(cw+gx),cy=y0+Math.floor(i/2)*(ch+36+gy);
+  x.fillStyle='#f4f5f8';x.fillRect(cx,cy,cw,ch);x.strokeStyle='#999';x.lineWidth=1.5;x.strokeRect(cx,cy,cw,ch);
+  const im=ims[i];if(im){const r=Math.min((cw-8)/im.width,(ch-8)/im.height),w=im.width*r,hh=im.height*r;x.drawImage(im,cx+(cw-w)/2,cy+(ch-hh)/2,w,hh)}
+  T((first+i+1)+'.'+(p.cap?' '+p.cap:''),cx+4,cy+ch+26,20,false,'#222','left',cw-8)});
+ x.fillStyle=B;x.fillRect(0,1690,1240,64);T(S.brand+' '+S.sub,620,1730,22,true,'#fff','center')}
+async function renderPages(d,first){const mk=()=>{const c=document.createElement('canvas');c.width=1240;c.height=1754;return c};
+ const c1=first||mk();await draw(d,c1);const out=[c1],ph=d.photos||[],n=Math.ceil(ph.length/PPP);
+ for(let i=0;i<n;i++){const c=mk();await drawPhotoPage(d,c,i,n,ph.slice(i*PPP,(i+1)*PPP),i*PPP);out.push(c)}
+ return out}
+async function preview(d){const cs=await renderPages(d,$('pv')),box=$('pvx');box.innerHTML='';
+ cs.slice(1).forEach(c=>{c.style.cssText='width:100%;height:auto;border:1px solid var(--bd);border-radius:8px;background:#fff;margin-top:12px';box.appendChild(c)})}
+async function pdf(d){const cs=await renderPages(d);
+const {jsPDF}=window.jspdf,p=new jsPDF({unit:'mm',format:'a4'});
+cs.forEach((c,i)=>{if(i)p.addPage();p.addImage(c.toDataURL('image/jpeg',.92),'JPEG',0,0,210,297)});
 p.save(((d.client||'jobsheet')+'_'+(d.no||'')).replace(/[^\p{L}\p{N}]+/gu,'_').slice(0,50)+'.pdf')}
 window.addEventListener('error',e=>{if(!document.querySelector('.top.on'))fail(e.message)});
 /* ---------- embedding (CRM), deep links, PWA ---------- */
@@ -296,7 +361,7 @@ if(QP.get('bar')==='0')document.body.classList.add('nobar');
 if(/^#[0-9a-f]{3,8}$/i.test(QP.get('accent')||''))document.documentElement.style.setProperty('--pr',QP.get('accent'));
 const post=(type,data)=>{if(!EMBED)return;AO.forEach(o=>{try{window.parent.postMessage({type:'jobsheets:'+type,...data},o)}catch(e){}})};
 async function openDoc(id,mode){const d=await getDoc(id);if(!d)return;fill(d,id);cur={id,no:d.no,ro:!mine(d.cb,d.tech)};$('b3').style.display=cur.ro?'none':'';show('edit');
- if(mode=='edit'&&!cur.ro)go(1);else{await draw(d,$('pv'));go(3)}}
+ if(mode=='edit'&&!cur.ro)go(1);else{await preview(d);go(3)}}
 function route(){if(routed)return;routed=true;
  if(QP.get('doc'))return openDoc(QP.get('doc'),QP.get('mode'));
  if(QP.has('new')){const pf={};['client','addr','tel','vat','subj','price','ext'].forEach(k=>{if(QP.get(k))pf[k]=QP.get(k)});return newDoc(pf)}
