@@ -2,7 +2,7 @@
 if('serviceWorker' in navigator&&location.protocol!='file:')addEventListener('load',()=>navigator.serviceWorker.register('sw.js',{scope:'./'}).catch(e=>console.warn('SW registration failed',e)));
 const CFG=window.JOBSHEETS_CONFIG||{};
 const $=id=>document.getElementById(id),B='#153f89';
-const DS={brand:'KENCAR',sub:'GROUP',name:'Kencar Group of Companies',addr:'168, Industrial Estate, Luqa',tel:'+356 2138 2091',mob:'+356 9999 4575',email:'servicing@kencar.net',web:'www.kencar.net',vatno:'MT 1992 8816',vat:18,next:12160,suf:'A',subjects:'Installation\nService\nRepair\nMaintenance\nInspection\nWarranty repair\nDelivery'};
+const DS={clients:[],brand:'KENCAR',sub:'GROUP',name:'Kencar Group of Companies',addr:'168, Industrial Estate, Luqa',tel:'+356 2138 2091',mob:'+356 9999 4575',email:'servicing@kencar.net',web:'www.kencar.net',vatno:'MT 1992 8816',vat:18,next:12160,suf:'A',subjects:'Installation\nService\nRepair\nMaintenance\nInspection\nWarranty repair\nDelivery'};
 const DEFAULT_LOGO='assets/logo.png';
 let sb,me=null,S={...DS},cur=null,uid0=null,signup=false,recovering=/type=recovery/.test(location.hash);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -53,7 +53,7 @@ $('wr').onclick=()=>{uid0=null;sb.auth.getSession().then(({data})=>boot(data.ses
 
 /* ---------- views ---------- */
 function show(v){['list','edit','set','exp'].forEach(i=>$(i).classList.toggle('on',i==v));
- document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v==(v=='edit'?'new':v=='exp'?'list':v)));if(v=='edit')growAll();scrollTo(0,0)}
+ document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v==(v=='edit'?'new':v=='exp'?'list':v)));if(v=='edit')growAll();if(v=='set')document.querySelectorAll('#cl textarea').forEach(grow);scrollTo(0,0)}
 function go(n){[1,2,3].forEach(i=>$('s'+i).classList.toggle('on',i==n));growAll();scrollTo(0,0)}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{const v=b.dataset.v;if(v=='new')newDoc();else if(v=='list'){renderList();show('list')}else if(isAdmin()){fillSet();show('set')}});
 
@@ -117,6 +117,19 @@ document.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>$(b.dataset.c).cl
 const CNP='Client not present';
 $('cnp').onchange=()=>{const on=$('cnp').checked;if(on)$('cn').value=CNP;else if($('cn').value===CNP)$('cn').value='';$('cn').readOnly=on};
 
+/* ---------- client drop-down ---------- */
+function clientSync(v){const cs=S.clients||[],sel=$('clientsel'),inp=$('client');
+ sel.innerHTML='<option value="">— Select client —</option>'+cs.map((c,i)=>'<option value="'+i+'">'+esc(c.name)+'</option>').join('')+'<option value="__o">Other (type manually)…</option>';
+ const i=cs.findIndex(c=>c.name===v);
+ if(v&&i>=0){sel.value=String(i);inp.style.display='none'}
+ else if(v){sel.value='__o';inp.style.display='block'}
+ else{sel.value='';inp.style.display='none'}
+ inp.value=v}
+$('clientsel').onchange=()=>{const v=V('clientsel'),inp=$('client');
+ if(v=='__o'){inp.value='';inp.style.display='block';inp.focus()}
+ else if(v===''){inp.value='';inp.style.display='none'}
+ else{const c=S.clients[+v];inp.style.display='none';inp.value=c.name;$('addr').value=c.addr||'';$('tel').value=c.tel||'';$('vat').value=c.vat||'';grow($('addr'))}};
+
 /* ---------- subject presets ---------- */
 const presets=()=>String(S.subjects||'').split('\n').map(x=>x.trim()).filter(Boolean);
 function subjSync(v){const p=presets(),sel=$('subjsel'),inp=$('subj');
@@ -156,7 +169,7 @@ async function techOpts(sel){
  $('tech').value=sel||own;$('tech').disabled=!isAdmin()}
 function fill(d,id){cur=id?{id}:null;curExt=d.ext||'';PH=(d.photos||[]).map(p=>({id:p.id,img:p.img,cap:p.cap||'',pos:p.pos}));PHdel=[];renderPH();document.querySelector('[name=t][value="'+d.type+'"]').checked=true;document.querySelector('[name=p][value="'+d.pay+'"]').checked=true;
 ['num:no','date','client','addr','tel','vat','subj','price','inst','vr','mat','tin','tout','rec','rp','cn','cid'].forEach(k=>{const[i,f]=k.split(':');$(i).value=d[f||i]??''});
-subjSync(d.subj||'');$('cnp').checked=(d.cn===CNP);$('cn').readOnly=$('cnp').checked;$('rows').innerHTML='';(d.rows&&d.rows.length?d.rows:[{}]).forEach(r=>row(r.d,r.a));grow($('mat'));
+clientSync(d.client||'');subjSync(d.subj||'');$('cnp').checked=(d.cn===CNP);$('cn').readOnly=$('cnp').checked;$('rows').innerHTML='';(d.rows&&d.rows.length?d.rows:[{}]).forEach(r=>row(r.d,r.a));grow($('mat'));
 $('p1').load(d.s1);$('p2').load(d.s2);techOpts(d.tech);info()}
 function newDoc(pf={}){$('b3').style.display='';fill({type:0,no:'',date:new Date().toISOString().slice(0,10),pay:-1,rows:[],vr:S.vat,rp:-1,tech:'',ext:extFilter,...pf},null);$('tech').value=me.full_name||me.email;go(1);show('edit')}
 
@@ -202,12 +215,12 @@ $('dl').onclick=()=>pdf({...collect(),no:$('num').value});
 
 /* ---------- settings ---------- */
 const SF={brand:'st_brand',sub:'st_sub',name:'st_name',addr:'st_addr',tel:'st_tel',mob:'st_mob',email:'st_email',web:'st_web',vatno:'st_vatno',vat:'st_vat',next:'st_next',suf:'st_suf',subjects:'st_subjects'};
-async function loadSettings(){const{data}=await sb.from('app_settings').select('*').eq('id',1).single();if(data)S={...DS,...(data.data||{}),next:data.next_no,suf:data.suffix};setTitle()}
+async function loadSettings(){const{data}=await sb.from('app_settings').select('*').eq('id',1).single();if(data)S={...DS,...(data.data||{}),next:data.next_no,suf:data.suffix};S.clients=(S.clients||[]).map(c=>({...c}));setTitle()}
 function setTitle(){const t=(S.name?S.name+' - ':'')+'Job Sheets';$('ttl').textContent=t;document.title=t}
-async function fillSet(){await loadSettings();const a=isAdmin();for(const k in SF){$(SF[k]).value=S[k];$(SF[k]).disabled=!a}$('lgp').src=S.logo||DEFAULT_LOGO;$('lgf').disabled=$('lgb').disabled=$('lgr').disabled=!a;$('ssv').style.display=a?'block':'none';$('sio').style.display=a?'flex':'none';$('sm').textContent=a?'':'Only administrators can change settings.';if(a)loadUsers()}
-$('ssv').onclick=async()=>{const n={};for(const k in SF)n[k]=V(SF[k]);const{next,suf,...rest}=n;rest.logo=S.logo||'';
+async function fillSet(){await loadSettings();const a=isAdmin();for(const k in SF){$(SF[k]).value=S[k];$(SF[k]).disabled=!a}$('lgp').src=S.logo||DEFAULT_LOGO;$('lgf').disabled=$('lgb').disabled=$('lgr').disabled=!a;$('ssv').style.display=a?'block':'none';$('cbox').style.display=a?'block':'none';$('cq').value='';clientsRender();$('sio').style.display=a?'flex':'none';$('sm').textContent=a?'':'Only administrators can change settings.';if(a)loadUsers()}
+$('ssv').onclick=async()=>{const n={};for(const k in SF)n[k]=V(SF[k]);const{next,suf,...rest}=n;rest.logo=S.logo||'';rest.clients=cleanClients();
  const{error}=await sb.from('app_settings').update({data:rest,next_no:parseInt(next)||1,suffix:suf}).eq('id',1);
- $('sm').textContent=error?error.message:'Settings saved.';if(!error){S={...DS,...rest,next:parseInt(next)||1,suf};setTitle()}};
+ $('sm').textContent=error?error.message:'Settings saved.';if(!error){S={...DS,...rest,next:parseInt(next)||1,suf};setTitle();clientsRender()}};
 $('lgb').onclick=()=>$('lgf').click();
 $('lgf').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const fr=new FileReader();
  fr.onload=()=>{const i=new Image();i.onload=()=>{const r=Math.min(1,500/i.height),c=document.createElement('canvas');c.width=Math.round(i.width*r);c.height=Math.round(i.height*r);c.getContext('2d').drawImage(i,0,0,c.width,c.height);S.logo=c.toDataURL('image/png');$('lgp').src=S.logo;$('sm').textContent='Logo changed. Press “Save settings” to keep it.'};i.onerror=()=>alert('Could not read this image.');i.src=fr.result};fr.readAsDataURL(f)};
@@ -218,15 +231,26 @@ async function loadUsers(){const{data,error}=await sb.from('profiles').select('i
 $('ul').onchange=async e=>{const r=e.target.closest('[data-u]');if(!r)return;const f=e.target.dataset.f;
  const v=f=='approved'?e.target.checked:e.target.value;const{error}=await sb.from('profiles').update({[f]:v}).eq('id',r.dataset.u);if(error){alert(error.message);loadUsers()}};
 
+/* ---------- clients list (Settings) ---------- */
+const cleanClients=()=>(S.clients||[]).map(c=>({name:String(c.name||'').trim(),addr:String(c.addr||'').trim(),tel:String(c.tel||'').trim(),vat:String(c.vat||'').trim()})).filter(c=>c.name).sort((a,b)=>a.name.localeCompare(b.name));
+function clientsRender(){const q=V('cq').trim().toLowerCase(),all=(S.clients||[]).map((c,i)=>({c,i})).filter(o=>!q||[o.c.name,o.c.addr,o.c.tel,o.c.vat].some(v=>String(v||'').toLowerCase().includes(q)));
+ $('cl').innerHTML=(all.slice(0,100).map(o=>'<div class="cc" data-i="'+o.i+'"><input data-f="name" placeholder="Company / client name" value="'+esc(o.c.name)+'"><textarea data-f="addr" rows="1" placeholder="Address">'+esc(o.c.addr)+'</textarea><div class="g"><input data-f="tel" placeholder="Telephone" value="'+esc(o.c.tel)+'"><input data-f="vat" placeholder="VAT No" value="'+esc(o.c.vat)+'"></div><button class="s d" data-a="rm" type="button">Remove</button></div>').join('')||'<p class="m">No clients yet.</p>')+(all.length>100?'<p class="m">Showing the first 100 of '+all.length+'. Use the filter above.</p>':'');
+ document.querySelectorAll('#cl textarea').forEach(grow)}
+$('cq').oninput=clientsRender;
+$('cl').oninput=e=>{const w=e.target.closest('[data-i]'),f=e.target.dataset.f;if(!w||!f)return;S.clients[+w.dataset.i][f]=e.target.value;if(f=='addr')grow(e.target)};
+$('cl').onclick=e=>{const b=e.target.closest('[data-a=rm]');if(!b)return;const i=+b.closest('[data-i]').dataset.i;if(confirm('Remove this client from the list? Press “Save settings” to keep the change.')){S.clients.splice(i,1);clientsRender()}};
+$('cadd').onclick=()=>{S.clients.unshift({name:'',addr:'',tel:'',vat:''});$('cq').value='';clientsRender();const f=$('cl').querySelector('input');if(f)f.focus()};
+$('csv2').onclick=()=>$('ssv').click();
+
 /* ---------- settings export / import ---------- */
-$('sx').onclick=()=>{const s={};for(const k in SF)s[k]=V(SF[k]);s.logo=S.logo||'';
+$('sx').onclick=()=>{const s={};for(const k in SF)s[k]=V(SF[k]);s.logo=S.logo||'';s.clients=cleanClients();
  out('jobsheets-settings.json',JSON.stringify({app:'jobsheets-settings',v:1,settings:s},null,1),'application/json').catch(()=>{})};
 $('si').onclick=()=>$('sif').click();
 $('sif').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
  try{const j=JSON.parse(await f.text()),v=j&&j.settings;if(!v||typeof v!=='object')throw new Error('This is not a settings file');
   if(!confirm('Replace ALL current settings (company data, logo, numbering and subject presets) with the ones from this file and save them?'))return;
   for(const k in SF)if(v[k]!==undefined)$(SF[k]).value=v[k];
-  S.logo=typeof v.logo==='string'?v.logo:'';$('lgp').src=S.logo||DEFAULT_LOGO;$('ssv').click()}
+  S.logo=typeof v.logo==='string'?v.logo:'';if(Array.isArray(v.clients))S.clients=v.clients.map(c=>({name:c.name||'',addr:c.addr||'',tel:c.tel||'',vat:c.vat||''}));$('lgp').src=S.logo||DEFAULT_LOGO;$('ssv').click()}
  catch(x){alert('Import failed: '+(x.message||x))}};
 
 /* ---------- export / import ---------- */

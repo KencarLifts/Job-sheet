@@ -78,3 +78,4 @@ label,h2,.m,.it b,.it small,.tot,.ul span{overflow-wrap:anywhere}
 #phs{margin-bottom:8px}.phg{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
 .ph{display:flex;flex-direction:column;gap:6px;min-width:0}.ph img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;border:1px solid var(--bd);background:#fff}
 .ph input{min-height:40px;padding:8px}.ph button{margin:0;min-height:40px;padding:8px}
+.cc{display:flex;flex-direction:column;gap:8px;border:1px solid var(--bd);border-radius:12px;padding:10px;margin-bottom:10px}.cc button{margin:0;min-height:40px;padding:8px}
