@@ -163,12 +163,19 @@
 <div class="ab" id="sio" style="margin-top:8px"><button class="s" id="sx" type="button">Export settings</button><button class="s" id="si" type="button">Import settings</button><input id="sif" type="file" accept=".json,application/json" hidden></div>
 <p class="m" id="sm"></p>
 </div>
-<div class="box" id="cbox"><h2>Clients</h2>
-<input id="cq" type="search" placeholder="Filter clients">
-<div id="cl" style="margin-top:10px"></div>
-<button class="s" id="cadd" type="button">+ Add client</button>
-<button id="csv2" type="button">Save settings</button>
-<p class="m">The clients appear in the Client drop-down of every document. Choosing one fills in the address, telephone and VAT No automatically.</p></div>
+<div class="box" id="cbox">
+<div class="lr"><h2 style="margin:0">Clients <small id="ccount" style="color:var(--mu);font-weight:400"></small></h2><button class="s" id="cadd" type="button" style="width:auto;margin:0;min-height:40px;padding:8px 16px">+ Add</button></div>
+<div id="ce" style="display:none;margin-top:10px;border:1px solid var(--bd);border-radius:12px;padding:10px">
+<b id="ce_t">New client</b>
+<label>Company / client name</label><input id="cen">
+<label>Address</label><textarea id="cea" rows="1"></textarea>
+<div class="g"><div><label>Telephone</label><input id="cet"></div><div><label>VAT No</label><input id="cev"></div></div>
+<div class="nav"><button class="s" id="cec" type="button">Cancel</button><button id="ces" type="button">Save</button></div>
+</div>
+<input id="cq" type="search" placeholder="Filter clients" style="margin-top:10px">
+<div id="cl"></div>
+<div class="ab" style="margin-top:10px"><button class="s" id="cx" type="button">Export clients</button><button class="s" id="ci" type="button">Import clients</button><input id="cif" type="file" accept=".json,application/json" hidden></div>
+<p class="m">Clients are saved immediately and appear in the Client drop-down of every document (choosing one fills in the address, telephone and VAT No). They are exported and imported separately from the other settings.</p></div>
 <div class="box" id="usr"><h2>Users and technicians</h2><div id="ul"></div><p class="m">New accounts must be approved here before they can use the app.</p></div>
 </div>
 </div>

@@ -53,7 +53,7 @@ $('wr').onclick=()=>{uid0=null;sb.auth.getSession().then(({data})=>boot(data.ses
 
 /* ---------- views ---------- */
 function show(v){['list','edit','set','exp'].forEach(i=>$(i).classList.toggle('on',i==v));
- document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v==(v=='edit'?'new':v=='exp'?'list':v)));if(v=='edit')growAll();if(v=='set')document.querySelectorAll('#cl textarea').forEach(grow);scrollTo(0,0)}
+ document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v==(v=='edit'?'new':v=='exp'?'list':v)));if(v=='edit')growAll();scrollTo(0,0)}
 function go(n){[1,2,3].forEach(i=>$('s'+i).classList.toggle('on',i==n));growAll();scrollTo(0,0)}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{const v=b.dataset.v;if(v=='new')newDoc();else if(v=='list'){renderList();show('list')}else if(isAdmin()){fillSet();show('set')}});
 
@@ -217,7 +217,7 @@ $('dl').onclick=()=>pdf({...collect(),no:$('num').value});
 const SF={brand:'st_brand',sub:'st_sub',name:'st_name',addr:'st_addr',tel:'st_tel',mob:'st_mob',email:'st_email',web:'st_web',vatno:'st_vatno',vat:'st_vat',next:'st_next',suf:'st_suf',subjects:'st_subjects'};
 async function loadSettings(){const{data}=await sb.from('app_settings').select('*').eq('id',1).single();if(data)S={...DS,...(data.data||{}),next:data.next_no,suf:data.suffix};S.clients=(S.clients||[]).map(c=>({...c}));setTitle()}
 function setTitle(){const t=(S.name?S.name+' - ':'')+'Job Sheets';$('ttl').textContent=t;document.title=t}
-async function fillSet(){await loadSettings();const a=isAdmin();for(const k in SF){$(SF[k]).value=S[k];$(SF[k]).disabled=!a}$('lgp').src=S.logo||DEFAULT_LOGO;$('lgf').disabled=$('lgb').disabled=$('lgr').disabled=!a;$('ssv').style.display=a?'block':'none';$('cbox').style.display=a?'block':'none';$('cq').value='';clientsRender();$('sio').style.display=a?'flex':'none';$('sm').textContent=a?'':'Only administrators can change settings.';if(a)loadUsers()}
+async function fillSet(){await loadSettings();const a=isAdmin();for(const k in SF){$(SF[k]).value=S[k];$(SF[k]).disabled=!a}$('lgp').src=S.logo||DEFAULT_LOGO;$('lgf').disabled=$('lgb').disabled=$('lgr').disabled=!a;$('ssv').style.display=a?'block':'none';$('cbox').style.display=a?'block':'none';$('cq').value='';$('ce').style.display='none';clientsRender();$('sio').style.display=a?'flex':'none';$('sm').textContent=a?'':'Only administrators can change settings.';if(a)loadUsers()}
 $('ssv').onclick=async()=>{const n={};for(const k in SF)n[k]=V(SF[k]);const{next,suf,...rest}=n;rest.logo=S.logo||'';rest.clients=cleanClients();
  const{error}=await sb.from('app_settings').update({data:rest,next_no:parseInt(next)||1,suffix:suf}).eq('id',1);
  $('sm').textContent=error?error.message:'Settings saved.';if(!error){S={...DS,...rest,next:parseInt(next)||1,suf};setTitle();clientsRender()}};
@@ -233,24 +233,51 @@ $('ul').onchange=async e=>{const r=e.target.closest('[data-u]');if(!r)return;con
 
 /* ---------- clients list (Settings) ---------- */
 const cleanClients=()=>(S.clients||[]).map(c=>({name:String(c.name||'').trim(),addr:String(c.addr||'').trim(),tel:String(c.tel||'').trim(),vat:String(c.vat||'').trim()})).filter(c=>c.name).sort((a,b)=>a.name.localeCompare(b.name));
-function clientsRender(){const q=V('cq').trim().toLowerCase(),all=(S.clients||[]).map((c,i)=>({c,i})).filter(o=>!q||[o.c.name,o.c.addr,o.c.tel,o.c.vat].some(v=>String(v||'').toLowerCase().includes(q)));
- $('cl').innerHTML=(all.slice(0,100).map(o=>'<div class="cc" data-i="'+o.i+'"><input data-f="name" placeholder="Company / client name" value="'+esc(o.c.name)+'"><textarea data-f="addr" rows="1" placeholder="Address">'+esc(o.c.addr)+'</textarea><div class="g"><input data-f="tel" placeholder="Telephone" value="'+esc(o.c.tel)+'"><input data-f="vat" placeholder="VAT No" value="'+esc(o.c.vat)+'"></div><button class="s d" data-a="rm" type="button">Remove</button></div>').join('')||'<p class="m">No clients yet.</p>')+(all.length>100?'<p class="m">Showing the first 100 of '+all.length+'. Use the filter above.</p>':'');
- document.querySelectorAll('#cl textarea').forEach(grow)}
+async function saveClients(){const list=cleanClients();
+ const{data,error}=await sb.from('app_settings').select('data').eq('id',1).single();if(error)throw error;
+ const{error:e2}=await sb.from('app_settings').update({data:{...(data.data||{}),clients:list}}).eq('id',1);if(e2)throw e2;
+ S.clients=list;clientsRender()}
+const cFail=async x=>{alert('Save failed: '+(x.message||x));await loadSettings();clientsRender()};
+function clientsRender(){const q=V('cq').trim().toLowerCase(),cs=S.clients||[];
+ const all=cs.map((c,i)=>({c,i})).filter(o=>!q||[o.c.name,o.c.addr,o.c.tel,o.c.vat].some(v=>String(v||'').toLowerCase().includes(q)));
+ $('ccount').textContent=cs.length?'('+cs.length+(q?', '+all.length+' shown':'')+')':'';
+ $('cl').innerHTML=all.map(o=>'<div class="cr" data-i="'+o.i+'"><div class="ct"><b>'+esc(o.c.name)+'</b><small>'+esc([o.c.addr,o.c.tel,o.c.vat&&'VAT '+o.c.vat].filter(Boolean).join(' · '))+'</small></div><button class="s" data-a="ed" type="button">Edit</button><button class="s d" data-a="del" type="button">Delete</button></div>').join('')||'<p class="m">'+(cs.length?'No matches.':'No clients yet. Tap “+ Add”.')+'</p>'}
+let ced=-1;
+function cOpen(i){ced=i;const c=i>=0?S.clients[i]:{name:'',addr:'',tel:'',vat:''};
+ $('cen').value=c.name;$('cea').value=c.addr||'';$('cet').value=c.tel||'';$('cev').value=c.vat||'';$('ce_t').textContent=i>=0?'Edit client':'New client';
+ $('ce').style.display='block';grow($('cea'));$('ce').scrollIntoView({block:'nearest'});$('cen').focus()}
 $('cq').oninput=clientsRender;
-$('cl').oninput=e=>{const w=e.target.closest('[data-i]'),f=e.target.dataset.f;if(!w||!f)return;S.clients[+w.dataset.i][f]=e.target.value;if(f=='addr')grow(e.target)};
-$('cl').onclick=e=>{const b=e.target.closest('[data-a=rm]');if(!b)return;const i=+b.closest('[data-i]').dataset.i;if(confirm('Remove this client from the list? Press “Save settings” to keep the change.')){S.clients.splice(i,1);clientsRender()}};
-$('cadd').onclick=()=>{S.clients.unshift({name:'',addr:'',tel:'',vat:''});$('cq').value='';clientsRender();const f=$('cl').querySelector('input');if(f)f.focus()};
-$('csv2').onclick=()=>$('ssv').click();
+$('cea').oninput=()=>grow($('cea'));
+$('cadd').onclick=()=>cOpen(-1);
+$('cec').onclick=()=>{$('ce').style.display='none'};
+$('ces').onclick=async()=>{const n=V('cen').trim();if(!n){alert('Enter the client name.');return}
+ if((S.clients||[]).some((c,k)=>k!==ced&&c.name.trim().toLowerCase()==n.toLowerCase())){alert('A client with this name already exists.');return}
+ const c={name:n,addr:V('cea').trim(),tel:V('cet').trim(),vat:V('cev').trim()};
+ if(ced>=0)S.clients[ced]=c;else S.clients.push(c);
+ try{await saveClients();$('ce').style.display='none'}catch(x){await cFail(x)}};
+$('cl').onclick=async e=>{const b=e.target.closest('[data-a]');if(!b)return;const i=+b.closest('[data-i]').dataset.i;
+ if(b.dataset.a=='ed'){cOpen(i);return}
+ if(confirm('Delete client “'+S.clients[i].name+'”? Existing documents are not affected.')){S.clients.splice(i,1);try{await saveClients()}catch(x){await cFail(x)}}};
+$('cx').onclick=()=>out('jobsheets-clients.json',JSON.stringify({app:'jobsheets-clients',v:1,clients:cleanClients()},null,1),'application/json').catch(()=>{});
+$('ci').onclick=()=>$('cif').click();
+$('cif').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+ try{const o=JSON.parse(await f.text()),a=Array.isArray(o)?o:o.clients;if(!Array.isArray(a))throw new Error('This is not a clients file');
+  const inc=a.map(c=>({name:String(c.name||'').trim(),addr:String(c.addr||'').trim(),tel:String(c.tel||'').trim(),vat:String(c.vat||'').trim()})).filter(c=>c.name);
+  if(!inc.length)throw new Error('No clients found in the file');
+  if(!confirm('Import '+inc.length+' client(s)? Clients with the same name are updated, the others are kept.'))return;
+  const m=new Map((S.clients||[]).map(c=>[c.name.trim().toLowerCase(),c]));inc.forEach(c=>m.set(c.name.toLowerCase(),c));
+  S.clients=[...m.values()];await saveClients();alert('Imported '+inc.length+' client(s).')}
+ catch(x){alert('Import failed: '+(x.message||x));await loadSettings();clientsRender()}};
 
 /* ---------- settings export / import ---------- */
-$('sx').onclick=()=>{const s={};for(const k in SF)s[k]=V(SF[k]);s.logo=S.logo||'';s.clients=cleanClients();
+$('sx').onclick=()=>{const s={};for(const k in SF)s[k]=V(SF[k]);s.logo=S.logo||'';
  out('jobsheets-settings.json',JSON.stringify({app:'jobsheets-settings',v:1,settings:s},null,1),'application/json').catch(()=>{})};
 $('si').onclick=()=>$('sif').click();
 $('sif').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
  try{const j=JSON.parse(await f.text()),v=j&&j.settings;if(!v||typeof v!=='object')throw new Error('This is not a settings file');
   if(!confirm('Replace ALL current settings (company data, logo, numbering and subject presets) with the ones from this file and save them?'))return;
   for(const k in SF)if(v[k]!==undefined)$(SF[k]).value=v[k];
-  S.logo=typeof v.logo==='string'?v.logo:'';if(Array.isArray(v.clients))S.clients=v.clients.map(c=>({name:c.name||'',addr:c.addr||'',tel:c.tel||'',vat:c.vat||''}));$('lgp').src=S.logo||DEFAULT_LOGO;$('ssv').click()}
+  S.logo=typeof v.logo==='string'?v.logo:'';$('lgp').src=S.logo||DEFAULT_LOGO;$('ssv').click()}
  catch(x){alert('Import failed: '+(x.message||x))}};
 
 /* ---------- export / import ---------- */
